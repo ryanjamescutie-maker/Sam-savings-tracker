@@ -60,7 +60,11 @@ p { color:var(--muted); }
   padding:13px;
   border-radius:12px;
 }
-.stat strong { display:block; font-size:19px; margin-top:7px; }
+.stat strong {
+  display:block;
+  font-size:19px;
+  margin-top:7px;
+}
 input,select,button {
   width:100%;
   padding:13px;
@@ -106,6 +110,17 @@ button {
   font-size:13px;
   margin-top:15px;
 }
+.estimate {
+  background:#252e3e;
+  padding:14px;
+  border-radius:10px;
+  margin-top:8px;
+  line-height:1.6;
+}
+.estimate strong {
+  color:var(--green);
+  font-size:18px;
+}
 footer {
   text-align:center;
   color:var(--muted);
@@ -121,7 +136,7 @@ footer {
 <body>
 <main>
   <h1>Sam's Savings Tracker</h1>
-  <p>Two goals. Two target dates. One big savings mission.</p>
+  <p>Two goals. Two savings plans. Automatically calculated finish dates.</p>
 
   <section class="card goal">
     <h2>Xbox + GTA VI</h2>
@@ -142,9 +157,15 @@ footer {
       </div>
     </div>
 
-    <label class="date-label" for="xboxDate">Xbox target date</label>
-    <input type="date" id="xboxDate">
-    <div class="small" id="xboxDateText">Choose your target date</div>
+    <label class="date-label" for="xboxWeekly">
+      How much will you save per week?
+    </label>
+    <input type="number" id="xboxWeekly" min="0" step="0.01"
+      placeholder="e.g. 25.00">
+
+    <div class="estimate" id="xboxEstimate">
+      Enter your weekly savings to calculate your finish date.
+    </div>
 
     <h2 style="margin-top:22px">What's included?</h2>
     <div id="xboxProducts"></div>
@@ -172,9 +193,15 @@ footer {
       </div>
     </div>
 
-    <label class="date-label" for="psDate">PlayStation target date</label>
-    <input type="date" id="psDate">
-    <div class="small" id="psDateText">Choose your target date</div>
+    <label class="date-label" for="psWeekly">
+      How much will you save per week?
+    </label>
+    <input type="number" id="psWeekly" min="0" step="0.01"
+      placeholder="e.g. 25.00">
+
+    <div class="estimate" id="psEstimate">
+      Enter your weekly savings to calculate your finish date.
+    </div>
 
     <h2 style="margin-top:22px">What's included?</h2>
     <div id="psProducts"></div>
@@ -254,25 +281,31 @@ function freshData() {
         note: "Existing savings",
         date: new Date().toISOString()
       }],
-      date: ""
+      weekly: ""
     },
-    ps: { deposits: [], date: "" }
+    ps: {
+      deposits: [],
+      weekly: ""
+    }
   };
 }
 
 function loadData() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
-    if (saved && saved.xbox && saved.ps) return saved;
+
+    if (saved && saved.xbox && saved.ps) {
+      return saved;
+    }
   } catch(e) {}
 
-  // Bring across deposits from the previous tracker.
   try {
     const old = JSON.parse(localStorage.getItem(OLD_KEY));
+
     if (old && Array.isArray(old.deposits)) {
       return {
-        xbox: { deposits: old.deposits, date: "" },
-        ps: { deposits: [], date: "" }
+        xbox: { deposits: old.deposits, weekly: "" },
+        ps: { deposits: [], weekly: "" }
       };
     }
   } catch(e) {}
@@ -281,6 +314,10 @@ function loadData() {
 }
 
 let data = loadData();
+
+// Keep compatibility with existing saved tracker data.
+if (data.xbox.weekly === undefined) data.xbox.weekly = "";
+if (data.ps.weekly === undefined) data.ps.weekly = "";
 
 function money(value) {
   return new Intl.NumberFormat("en-GB", {
@@ -310,21 +347,60 @@ function save() {
   render();
 }
 
-function renderGoal(goal, prefix) {
+function calculateEstimate(goal) {
+  const remaining = Math.max(0, targets[goal] - totalFor(goal));
+  const weekly = Number(data[goal].weekly);
+  const estimate = document.getElementById(goal + "Estimate");
+
+  if (remaining <= 0) {
+    estimate.innerHTML = "<strong>Goal reached!</strong><br>You've hit your savings target.";
+    return;
+  }
+
+  if (!Number.isFinite(weekly) || weekly <= 0) {
+    estimate.textContent =
+      "Enter your weekly savings to calculate your finish date.";
+    return;
+  }
+
+  const weeks = Math.ceil(remaining / weekly);
+
+  // Calculate the estimated finish date from today.
+  const finishDate = new Date();
+  finishDate.setHours(12, 0, 0, 0);
+  finishDate.setDate(finishDate.getDate() + weeks * 7);
+
+  const formattedDate = finishDate.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  });
+
+  estimate.innerHTML =
+    "<strong>Estimated finish: " + formattedDate + "</strong><br>" +
+    money(remaining) + " remaining<br>" +
+    "Approximately " + weeks +
+    (weeks === 1 ? " week" : " weeks") + " to go.";
+}
+
+function renderGoal(goal) {
   const total = totalFor(goal);
   const target = targets[goal];
   const remaining = Math.max(0, target - total);
   const percent = Math.min(100, total / target * 100);
 
-  document.getElementById(prefix + "Total").textContent = money(total);
-  document.getElementById(prefix + "Saved").textContent = money(total);
-  document.getElementById(prefix + "Percent").textContent =
+  document.getElementById(goal + "Total").textContent = money(total);
+  document.getElementById(goal + "Saved").textContent = money(total);
+
+  document.getElementById(goal + "Percent").textContent =
     percent.toFixed(1) + "% saved";
-  document.getElementById(prefix + "Bar").style.width = percent + "%";
-  document.getElementById(prefix + "Remaining").textContent =
+
+  document.getElementById(goal + "Bar").style.width = percent + "%";
+
+  document.getElementById(goal + "Remaining").textContent =
     remaining > 0 ? money(remaining) + " left" : "Goal reached!";
 
-  document.getElementById(prefix + "Products").innerHTML =
+  document.getElementById(goal + "Products").innerHTML =
     products[goal].map(([name, price]) => `
       <div class="item">
         <div>${escapeHTML(name)}</div>
@@ -333,14 +409,17 @@ function renderGoal(goal, prefix) {
     `).join("");
 
   const history = [...data[goal].deposits].reverse();
-  document.getElementById(prefix + "History").innerHTML =
+
+  document.getElementById(goal + "History").innerHTML =
     history.length ? history.map(item => `
       <div class="item">
         <div>
           <strong>${money(Number(item.amount))}</strong>
-          <small>${escapeHTML(item.category)} ·
-          ${escapeHTML(item.note || "Deposit")} ·
-          ${new Date(item.date).toLocaleDateString("en-GB")}</small>
+          <small>
+            ${escapeHTML(item.category)} ·
+            ${escapeHTML(item.note || "Deposit")} ·
+            ${new Date(item.date).toLocaleDateString("en-GB")}
+          </small>
         </div>
         <button class="remove"
           onclick="removeDeposit('${goal}',${Number(item.id)})">
@@ -349,25 +428,19 @@ function renderGoal(goal, prefix) {
       </div>
     `).join("") : '<p class="small">No deposits yet.</p>';
 
-  const dateInput = document.getElementById(goal + "Date");
-  if (dateInput.value !== data[goal].date) {
-    dateInput.value = data[goal].date;
+  // Keep the weekly input in sync with saved data.
+  const weeklyInput = document.getElementById(goal + "Weekly");
+
+  if (weeklyInput.value !== String(data[goal].weekly)) {
+    weeklyInput.value = data[goal].weekly;
   }
 
-  const dateText = document.getElementById(prefix + "DateText");
-  if (data[goal].date) {
-    dateText.textContent = "Target: " +
-      new Date(data[goal].date + "T12:00:00").toLocaleDateString(
-        "en-GB", {day:"numeric", month:"long", year:"numeric"}
-      );
-  } else {
-    dateText.textContent = "Choose your target date";
-  }
+  calculateEstimate(goal);
 }
 
 function render() {
-  renderGoal("xbox", "xbox");
-  renderGoal("ps", "ps");
+  renderGoal("xbox");
+  renderGoal("ps");
 
   const combined = totalFor("xbox") + totalFor("ps");
   const target = targets.xbox + targets.ps;
@@ -375,17 +448,22 @@ function render() {
   const percent = Math.min(100, combined / target * 100);
 
   document.getElementById("combinedTotal").textContent = money(combined);
+
   document.getElementById("combinedPercent").textContent =
     percent.toFixed(1) + "% of both goals";
+
   document.getElementById("combinedBar").style.width = percent + "%";
+
   document.getElementById("combinedRemaining").textContent =
     remaining > 0 ? money(remaining) + " left overall" : "Both goals reached!";
 }
 
+// Manually add deposits.
 document.getElementById("depositForm").addEventListener("submit", function(event) {
   event.preventDefault();
 
   const amount = Number(document.getElementById("amount").value);
+
   if (!Number.isFinite(amount) || amount <= 0) return;
 
   const goal = document.getElementById("goalSelect").value;
@@ -402,24 +480,29 @@ document.getElementById("depositForm").addEventListener("submit", function(event
   save();
 });
 
+// Remove deposits.
 function removeDeposit(goal, id) {
   if (!confirm("Remove this deposit?")) return;
+
   data[goal].deposits = data[goal].deposits.filter(
     item => Number(item.id) !== id
   );
+
   save();
 }
 
-document.getElementById("xboxDate").addEventListener("change", event => {
-  data.xbox.date = event.target.value;
+// Weekly savings inputs.
+document.getElementById("xboxWeekly").addEventListener("input", event => {
+  data.xbox.weekly = event.target.value;
   save();
 });
 
-document.getElementById("psDate").addEventListener("change", event => {
-  data.ps.date = event.target.value;
+document.getElementById("psWeekly").addEventListener("input", event => {
+  data.ps.weekly = event.target.value;
   save();
 });
 
+// Initial display.
 render();
 </script>
 </body>
